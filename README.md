@@ -1,6 +1,8 @@
 # SpendLens
 
-Personal finance analytics, managed like cloud spend: see where the money goes, budget against it, catch creeping subscriptions and one-off surprises, and track what you invest. Local-first, CSV in, dashboard out.
+I wanted to look at my personal finances the way a FinOps team looks at cloud spend: where the money goes, how it compares to the budget, which subscriptions keep creeping up, what was a one-off surprise, and how my investments are doing. It all runs on your own machine: CSV files in, a dashboard out.
+
+[![tests](https://github.com/a-leon11/SpendLens/actions/workflows/tests.yml/badge.svg)](https://github.com/a-leon11/SpendLens/actions/workflows/tests.yml)
 
 ![Income vs expenses by month](docs/images/monthly.png)
 
@@ -20,7 +22,7 @@ The dashboard has four tabs (Overview, Budget vs actual, Recurring & alerts, Por
 
 ### Budget vs actual
 
-Each cell compares the last 3 months of spending in a category with the last 3 months of its budget. A single month is available in the dashboard too, but lumpy costs such as a quarterly insurance premium swing from -100% to +200% against a flat monthly budget. A rolling window compares like with like.
+Each cell compares the last 3 months of spending in a category with the last 3 months of its budget. You can pick a single month in the dashboard too, but lumpy costs like a quarterly insurance premium swing from -100% to +200% against a flat monthly budget, so a rolling window gives a fairer comparison.
 
 ![Budget heatmap](docs/images/budget_heatmap.png)
 
@@ -28,7 +30,7 @@ Each cell compares the last 3 months of spending in a category with the last 3 m
 
 ![Recurring spend by month](docs/images/recurring_spend.png)
 
-On the sample data the detector finds 13 recurring charges (12 active) that make up 56% of all spending, and reports:
+On the sample data it finds 13 recurring charges (12 still active) that add up to 56% of all spending, and it flags:
 
 - Netflix 219 to 249 (+13.7%, +360 a year), Spotify 129 to 149 (+15.5%, +240 a year), rent up twice (+4,800 a year each)
 - A duplicate Netflix charge in May 2024
@@ -48,7 +50,7 @@ Positions are built from purchase lots and valued with live prices from yfinance
 
 ## Quick start
 
-Tested on Python 3.13; should work on 3.10+.
+Works on Python 3.11 to 3.13 (tested on every push).
 
 ```bash
 git clone https://github.com/a-leon11/spendlens.git
@@ -87,20 +89,22 @@ Dates are `YYYY-MM-DD`.
 
 **Budget vs actual** (`budget.py`). Spending is totalled per month and category, then each month is joined to the budget in force that month (an as-of join on `effective_from`). Variance is actual minus budget, so positive means over. Spending in a category with no budget is shown as unbudgeted instead of being dropped. Rolling variance sums actual and budget over the window before dividing.
 
-**Recurring charges** (`recurring.py`). A description counts as recurring when it has at least 3 billing months, the gaps between them are regular (at least 70% match the typical gap of 1, 2, 3, 6 or 12 months) and the billing day is stable (standard deviation of 3.5 days or less). That separates subscriptions and bills from things you buy often on random days, like groceries. Charges whose amount changes in most billings (utilities) are marked variable, get no price-change alerts, and are only accepted at monthly or two-monthly cadence, so a fluctuating once-a-year purchase such as holiday gifts is not mistaken for a bill. Price changes are month-to-month moves of more than 2% on fixed charges. A charge is active if it was billed within one cadence interval of the end of the data.
+**Recurring charges** (`recurring.py`). A charge counts as recurring when it shows up in at least 3 billing months, the gaps between them are regular (at least 70% match a typical gap of 1, 2, 3, 6 or 12 months) and it lands on roughly the same day each time (standard deviation of 3.5 days or less). That's what separates subscriptions and bills from things you buy often but on random days, like groceries.
 
-**Unusual transactions** (`anomalies.py`). Robust z-score, `0.6745 * (amount - median) / MAD`, where MAD is the median absolute deviation. Median and MAD barely move when an outlier is present, unlike mean and standard deviation, so a big purchase cannot hide itself by inflating the spread. Each transaction is compared with its own category when the category has at least 8 transactions, otherwise with all spending. A transaction is flagged when its score is at least 3.5 and it is at least 3 times the typical amount. Recurring charges are excluded.
+Charges whose amount changes most months (utilities) are marked variable. They don't get price-change alerts, and they only count if they repeat monthly or every two months, so something like holiday gifts, which changes every year, isn't mistaken for a yearly bill. A price change is a move of more than 2% on a fixed charge. A charge is active if it was billed within one cycle of the end of the data.
 
-**Portfolio return** (`returns.py`). XIRR solves for the annual rate that makes the present value of every purchase and the current value sum to zero, using actual dates (bisection, 365-day year). It is only shown when every holding has a live price. When a price is unavailable, that position is valued at cost basis and the dashboard says so, rather than showing a return built on a guess.
+**Unusual transactions** (`anomalies.py`). Robust z-score, `0.6745 * (amount - median) / MAD`, where MAD is the median absolute deviation. Unlike the mean and standard deviation, the median and MAD barely move when there's an outlier, so a big purchase can't hide by stretching the spread. Each transaction is compared with its own category when the category has at least 8 transactions, otherwise with all spending. A transaction is flagged when its score is at least 3.5 and it is at least 3 times the typical amount. Recurring charges are excluded.
+
+**Portfolio return** (`returns.py`). XIRR finds the annual rate at which every purchase and today's value cancel out, using the real dates (bisection, 365-day year). It only shows up when every holding has a live price. If a price is missing, that position is valued at what I paid and the dashboard says so, instead of showing a return built on a guess.
 
 ## Checking the detectors
 
-The sample generator plants known patterns: four one-off expenses, a duplicate Netflix charge, two subscription price increases, two rent increases, a variable utility bill with a seasonal swing, and a yearly and a quarterly charge. The tests check that the detectors find them and nothing else. On the sample data the anomaly detector finds 4 of 4 planted one-offs with no false positives. Mutation checks (loosening the multiple rule, removing the seasonal handling) make the tests fail, so they are not passing by accident.
+The sample generator plants known patterns: four one-off expenses, a duplicate Netflix charge, two subscription price increases, two rent increases, a variable utility bill with a seasonal swing, and a yearly and a quarterly charge. The tests check that the detectors find them and nothing else. On the sample data the anomaly detector finds 4 of 4 planted one-offs with no false positives. I also broke the code on purpose (loosening the multiple rule, removing the seasonal handling) to make sure the tests fail when they should, so they aren't passing by accident.
 
-Honest caveats:
+Caveats:
 
-- The sample data is synthetic and was generated by the same project, so these results show the logic does what it says, not how it performs on real statements.
-- Two thresholds were tuned after seeing the sample data. The minimum multiple was raised from 2.0 to 3.0 after an ordinary 496 café bill was flagged, and variable charges with a gap over 2 months are skipped after holiday gifts were read as a yearly bill. Both are documented in the code. Real data may need different values, and all of them are function arguments.
+- The sample data is synthetic and comes from this same project, so these results show the logic does what it says, not how well it works on real bank statements.
+- I tuned two thresholds after looking at the sample data: the minimum multiple went from 2.0 to 3.0 after an ordinary 496 café bill got flagged, and variable charges with a gap over 2 months are skipped after holiday gifts were read as a yearly bill. Both are noted in the code. Real data may need different values, and they're all function arguments.
 - Live prices come from yfinance and were not available while generating the images, so the allocation image is valued at cost.
 
 ## Project structure
@@ -134,8 +138,12 @@ docs/images/          # README images
 - [ ] MXN/USD handling across budget and portfolio
 - [ ] Benchmark comparison for the portfolio
 - [ ] Bank CSV import
-- [ ] CI and a license
+- [x] CI and a license
 
 ## Tech
 
 Python, pandas, NumPy, Streamlit, Altair, Matplotlib, yfinance, pytest.
+
+## License
+
+[MIT](LICENSE)
